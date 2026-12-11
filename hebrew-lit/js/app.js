@@ -2,7 +2,12 @@ var KEY="hebrew-lit:v1";
 var state={lang:"he",speed:"normal",slow:false,dark:false,textSize:1,clearFont:false,contrast:false,spaced:false,reduceMotion:false,done:{}};
 try{var _s=JSON.parse(localStorage.getItem(KEY)||"null");if(_s){for(var k in _s)state[k]=_s[k]}}catch(e){}
 if(!state.done)state.done={};
-function save(){try{localStorage.setItem(KEY,JSON.stringify({lang:state.lang,speed:state.speed,slow:state.slow,dark:state.dark,textSize:state.textSize,clearFont:state.clearFont,contrast:state.contrast,spaced:state.spaced,reduceMotion:state.reduceMotion,nikud:state.nikud,done:state.done}))}catch(e){}}
+/* כניסה מארה״ב (/en/ → ?us=1), 11.12.2026: הוראות באנגלית בכניסה הראשונה, ולימור
+   המשותפת (תיבת כתיבה ומיקרופון) אינה נטענת — הכרעת הבעלים לילדים בארה״ב, COPPA
+   (bekol-us-research.md §5). חלון העזרה של האפליקציה (openLimor) נשאר: כפתורים קבועים,
+   בלי שדה טקסט ובלי מיקרופון, ושום דבר אינו יוצא מהמכשיר. */
+try{if(/[?&]us=1(&|$)/.test(location.search)){if(!state.us)state.lang="en";state.us=true}}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({lang:state.lang,speed:state.speed,slow:state.slow,dark:state.dark,textSize:state.textSize,clearFont:state.clearFont,contrast:state.contrast,spaced:state.spaced,reduceMotion:state.reduceMotion,nikud:state.nikud,us:state.us,done:state.done}))}catch(e){}}
 var view="home", gradeSel=1, unit=null, R=null; /* R = practice round state */
 var $=function(s){return document.querySelector(s)};
 function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")}
@@ -294,7 +299,7 @@ function edgeFirst(p){
 try{speechSynthesis.onvoiceschanged=function(){if(view==="home"&&!SP.playing&&!window.__GATED)render()}}catch(e){}
 render();
 /* ---------- Limor (shared tutor), mounted only when the shared scripts exist ---------- */
-if(window.TUTOR){
+if(window.TUTOR&&!state.us){
   TUTOR.mount({app:"hebrew-lit",lang:function(){return state.lang},
     q:function(){if(view!=="practice"||!R)return null;var q=curQ();return {expr:(q.item.sentence||q.item.passage||q.item.text||q.item.big||""),ans:null,level:unit?t(unit.id,null,"he"):""}},
     stopHost:function(){stopSpeech()}});

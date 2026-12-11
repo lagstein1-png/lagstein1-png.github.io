@@ -16,7 +16,7 @@ var GEN={
   var w=pick1(picWords()), L=w.p[0], bad=LETTERS.filter(function(l){return groupOf(L).indexOf(l)<0});
   var d=sample(bad,3);
   return finish({type:"first",ins:"i_first",item:{emoji:w.e},say:[{t:w.w,lang:"he"}],speakers:true,h:"h_first",help:"l_first",hideWordSpeak:false},
-    L,[{t:L,say:L,big:1}].concat(d.map(function(l){return{t:l,say:l,big:1}})));
+    L,[{t:L,say:LETTER_NAME[L]||L,big:1}].concat(d.map(function(l){return{t:l,say:LETTER_NAME[l]||l,big:1}})));
  },
  pic:function(){
   var w=pick1(picWords()), ws=picWords().filter(function(x){return x.p[0]!==w.p[0]&&x!==w});

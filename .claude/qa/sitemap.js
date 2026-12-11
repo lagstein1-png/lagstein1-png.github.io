@@ -45,7 +45,7 @@ const CHECK = process.argv.includes('--check');
 const STAGES = require('./stages.json');
 
 /* דפים לציבור שאינם אפליקציה. */
-const EXTRA = ['teachers', 'legal'];
+const EXTRA = ['teachers', 'legal', 'en', 'en/schools'];
 /* changefreq/priority — ברירת מחדל, ומה שחורג ממנה. */
 const DEF = { changefreq: 'monthly', priority: '0.9' };
 const META = {
@@ -55,6 +55,8 @@ const META = {
   'reader':   { priority: '0.8' },
   'kotvim':   { priority: '0.7' },
   'teachers': { priority: '0.6' },
+  'en':       { priority: '0.8' },
+  'en/schools': { changefreq: 'yearly', priority: '0.4' },
   'legal':    { changefreq: 'yearly', priority: '0.3' },
 };
 

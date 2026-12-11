@@ -567,10 +567,13 @@ function hebrewLitSpoken(t) {
     .filter(w => /[\u0590-\u05FFa-zA-Z\u0400-\u04FF\u0600-\u06FF0-9]/.test(w)).join(' ');
 }
 /* hebrew-lit/js/data.js: שדות w (משפט ב-CLOZE וב-SENT_QA), q (שאלה), title,
-   text ו-nk (קטע, עם ניקוד ובלעדיו). מחרוזת בודדת־מילה נופלת במסנן של corpus.
-   hebrew-lit/js/i18n.js: S("i_…", he, …) — ההוראה שנקראת לפני כל תרגיל. */
+   text ו-nk (קטע, עם ניקוד ובלעדיו). מאז 11.12.2026 גם מילה בודדת נכנסת (ראו corpus).
+   hebrew-lit/js/i18n.js: S("i_…", he, …) — ההוראה שנקראת לפני כל תרגיל.
+   LETTER_NAME (11.12.2026): שם האות שנאמר ברמקול של אפשרות באלף־בית. */
 function hebrewLit(dataText, i18nText) {
   const out = [];
+  const ln = dataText.match(/var LETTER_NAME=(\{[^}]*\})/);
+  if (ln) for (const v of Object.values(JSON.parse(ln[1]))) out.push(v);
   for (const m of dataText.matchAll(/(?:[{,]\s*)"?(w|q|title|text|nk)"?\s*:\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/g)) {
     const raw = m[2].slice(1, -1);
     const val = m[2][0] === '"' ? unquote(raw) : raw.replace(/\\'/g, "'");
@@ -727,7 +730,9 @@ function corpusOf(app) {
     for (const raw of hebrewLit(fs.readFileSync(df, 'utf8'), fs.readFileSync(tf, 'utf8'))) {
       const text = plainOf(String(raw));
       if (!/[א-ת]/.test(text)) continue;
-      if (text.split(' ').length < 2) continue;
+      /* 11.12.2026: באלף־בית המילה הבודדת היא התוכן עצמו — המילים ב-WORDS ושמות האותיות —
+         ולכן היא נכנסת, כמו החריג של net-elem. ההברות (WORDS[].s) אינן נאספות: קטע מילה
+         בודד לא נוסה מול המודל, וזה ממתין להאזנה של הבעלים על מדגם קטן. */
       const id = R.id(text);
       if (!seen.has(id)) seen.set(id, text);
     }
