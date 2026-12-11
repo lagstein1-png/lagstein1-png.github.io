@@ -19,7 +19,7 @@
 | `theory` | — | — | אינה בריפו הזה |
 | `civics` | c55 · 2026-10-25 | c55-pwa1 | תואם |
 | `hebrew` | i47 · 2026-10-25 | i47-pwa1 | תואם |
-| `hebrew-lit` | hl29 · 2026-10-25 | hl29-pwa1 | תואם |
+| `hebrew-lit` | hl30 · 2026-12-11 | hl30-pwa1 | תואם |
 | `english-bagrut` | — | — | אינה בריפו הזה |
 | `literature` | j48 · 2026-10-26 | j48-pwa1 | תואם |
 | `tanakh` | p49 · 2026-10-26 | p49-pwa1 | תואם |

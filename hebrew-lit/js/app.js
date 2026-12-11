@@ -184,7 +184,9 @@ function answer(i){
     if(R.tries>=2){
       R.locked=true;$("#opt"+q.ans).classList.add("right");
       say(function(){return t("reveal")+" "+q.reveal},"rev");$("#nextBtn").classList.add("show");
-      speakSeq([{t:t("reveal"),lang:state.lang},{t:q.reveal,lang:"he"}]);
+      /* האות על המסך נשארת התו. מה שנשמע הוא השם המנוקד (LETTER_NAME), כדי שהקליפ יימצא. */
+      var heard=(q.opts[q.ans]&&q.opts[q.ans].say)||q.reveal;
+      speakSeq([{t:t("reveal"),lang:state.lang},{t:heard,lang:"he"}]);
     }else{say(function(){return t("try1")},"try");speakSeq([{t:t("try1"),lang:state.lang}])}
   }
 }
