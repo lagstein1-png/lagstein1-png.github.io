@@ -37,7 +37,7 @@
    המכשיר. `--check` נופל על שני הכיוונים.
    ===================================================================== */
 'use strict';
-const fs = require('fs'), path = require('path'), os = require('os');
+const fs = require('fs'), path = require('path'), os = require('os'), vm = require('vm');
 const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -245,8 +245,9 @@ const SOURCES = {
   'english-elem': ['english-elem/js/data.js'],
   /* קריאה ושפה (4.10.2026, O-115): משפטים, קטעים, כותרות ושאלות מ-js/data.js,
      והוראות התרגיל (i_*) מ-js/i18n.js. corpus קורא אותם במסלול נפרד (hebrewLit).
-     בכוונה לא כולל: מילה בודדת והברה (אותן הילד מפענח, והקלטה שגויה מלמדת
-     שגיאה), ומשפטי CT_* שנבנים בזמן ריצה מנושא ופועל. */
+     מ-11.12.2026 גם ליבת כיתה א׳: 22 שמות אותיות (LETTER_NAME), 133 מילים
+     מנוקדות (WORDS) ו-205 הברות יחידות (WORDS[].s). משפטי CT_* שנבנים
+     בזמן ריצה מנושא ופועל עדיין אינם כאן. */
   /* גאוגרפיה ליסודי (5.10.2026): `GEOBANK` בנוי בדיוק כמו `SCIBANK`
      של `science` — שורה היא ["נושא", רמה, {he:[…],ar:[…],…}] — ולכן
      אותו קורא, עם שם המערך כפרמטר. **שיעורי geo1–geo3 אינם כאן**:
@@ -567,7 +568,8 @@ function hebrewLitSpoken(t) {
     .filter(w => /[\u0590-\u05FFa-zA-Z\u0400-\u04FF\u0600-\u06FF0-9]/.test(w)).join(' ');
 }
 /* hebrew-lit/js/data.js: שדות w (משפט ב-CLOZE וב-SENT_QA), q (שאלה), title,
-   text ו-nk (קטע, עם ניקוד ובלעדיו). מחרוזת בודדת־מילה נופלת במסנן של corpus.
+   text ו-nk (קטע, עם ניקוד ובלעדיו). מחרוזת בת מילה אחת נופלת במסנן של
+   המסלול הזה. ליבת כיתה א׳ — מילה, הברה ושם אות — נכנסת ב-hebrewLitCore.
    hebrew-lit/js/i18n.js: S("i_…", he, …) — ההוראה שנקראת לפני כל תרגיל. */
 function hebrewLit(dataText, i18nText) {
   const out = [];
@@ -579,6 +581,99 @@ function hebrewLit(dataText, i18nText) {
   for (const m of i18nText.matchAll(/\bS\(\s*"(i_[^"]*)"\s*,\s*"((?:[^"\\]|\\.)*)"/g))
     out.push(hebrewLitSpoken(unquote(m[2])));
   return out;
+}
+
+/* ליבת כיתה א׳, מתוך הרצת data.js — לא מתוך regex.
+   אות: השם המנוקד (LETTER_NAME), אותו טקסט ש-letterSay מוסר ל-RECORDED.play.
+   מילה: WORDS[].w. הברה: כל איבר ב-WORDS[].s. כפילות (הברה שהיא גם מילה,
+   או שם אות שהוא גם מילה, כמו כַּף וקוֹף) נשארת קליפ אחד. */
+function hebrewLitCore(dataText) {
+  const ctx = {};
+  vm.runInNewContext(dataText, ctx, { timeout: 5000 });
+  const out = [];
+  const names = ctx.LETTER_NAME || {};
+  for (const l of ctx.LETTERS || []) out.push({ kind: 'letter', letter: l, text: names[l] || '' });
+  for (const w of ctx.WORDS || []) {
+    if (w && w.w) out.push({ kind: 'word', text: String(w.w) });
+    if (w && Array.isArray(w.s)) for (const s of w.s) if (s) out.push({ kind: 'syl', text: String(s) });
+  }
+  return out;
+}
+
+/* האות על המסך נשארת התו. מה ש-GEN.first שם ב-say, ומה שחשיפת התשובה
+   משמיעה כשיש say, הוא LETTER_NAME. בלי זה הקליפ נשמר על השם והנגן
+   מחפש את האות הבודדת. */
+function hebrewLitLetterSayGap() {
+  const dataP = path.join(ROOT, 'hebrew-lit', 'js', 'data.js');
+  const engP = path.join(ROOT, 'hebrew-lit', 'js', 'engine.js');
+  const appP = path.join(ROOT, 'hebrew-lit', 'js', 'app.js');
+  if (!fs.existsSync(dataP) || !fs.existsSync(engP) || !fs.existsSync(appP)) return ['חסר קובץ'];
+  const ctx = { Math, console };
+  vm.createContext(ctx);
+  try {
+    vm.runInContext(fs.readFileSync(dataP, 'utf8') + '\n' + fs.readFileSync(engP, 'utf8'), ctx, { timeout: 5000 });
+  } catch (e) { return ['המנוע לא עלה: ' + e.message]; }
+  const bad = [];
+  if (typeof ctx.letterSay !== 'function' || !ctx.LETTER_NAME) return ['אין letterSay'];
+  for (const l of ctx.LETTERS || []) {
+    if (ctx.letterSay(l) !== ctx.LETTER_NAME[l] || !ctx.LETTER_NAME[l]) bad.push(l);
+  }
+  let q;
+  try { q = ctx.GEN.first(); } catch (e) { return ['GEN.first: ' + e.message]; }
+  for (const o of q.opts || []) {
+    if ((ctx.LETTERS || []).indexOf(o.t) >= 0 && o.say !== ctx.LETTER_NAME[o.t]) bad.push(o.t);
+  }
+  if ((ctx.LETTERS || []).indexOf(q.reveal) < 0) bad.push('reveal');
+  const app = fs.readFileSync(appP, 'utf8');
+  if (!/q\.opts\[q\.ans\]&&q\.opts\[q\.ans\]\.say/.test(app)) bad.push('app-reveal');
+  if (ctx.letterSay('ב') !== 'בֵּית') bad.push('bet');
+  return bad;
+}
+
+/* מדפיס את כיסוי הליבה. מחזיר 1 כשחסר פריט או שהאות אינה נאמרת בשמה. */
+function hebrewLitCoreReport(corpusMap) {
+  const dataP = path.join(ROOT, 'hebrew-lit', 'js', 'data.js');
+  if (!fs.existsSync(dataP) || !corpusMap) return 0;
+  const core = hebrewLitCore(fs.readFileSync(dataP, 'utf8'));
+  const have = new Set(corpusMap.values());
+  const uniq = { letter: new Set(), word: new Set(), syl: new Set() };
+  const miss = { letter: 0, word: 0, syl: 0 };
+  for (const item of core) {
+    const text = plainOf(item.text);
+    if (uniq[item.kind].has(text)) continue;
+    uniq[item.kind].add(text);
+    if (!text || !have.has(text)) miss[item.kind]++;
+  }
+  const nMiss = miss.letter + miss.word + miss.syl;
+  if (nMiss) {
+    console.log('✗ hebrew-lit חסרות במאגר ההקלטה: אותיות ' + (uniq.letter.size - miss.letter) + '/' + uniq.letter.size +
+      ', מילים ' + (uniq.word.size - miss.word) + '/' + uniq.word.size +
+      ', הברות ' + (uniq.syl.size - miss.syl) + '/' + uniq.syl.size);
+    return 1;
+  }
+  const texts = new Set([...uniq.letter, ...uniq.word, ...uniq.syl]);
+  const disk = onDisk('hebrew-lit');
+  const attempts = QUALITY.loadAttempts(dirOf('hebrew-lit'));
+  let queued = 0, on = 0, tired = 0;
+  for (const text of texts) {
+    const id = R.id(text);
+    if (disk.has(id)) on++;
+    else if (QUALITY.exhausted(attempts, id)) tired++;
+    else queued++;
+  }
+  let kept = 0;
+  for (const id of disk) if (corpusMap.has(id)) kept++;
+  console.log('✓ hebrew-lit ליבה במאגר: ' + uniq.letter.size + ' אותיות, ' + uniq.word.size + ' מילים, ' +
+    uniq.syl.size + ' הברות · ' + texts.size + ' מחרוזות · בתור ' + queued + ' · כבר על הדיסק ' + on +
+    (tired ? ' · מוצו ' + tired : ''));
+  console.log('  קליפים קיימים שנשארים: ' + kept + ' מתוך ' + disk.size + ' על הדיסק (הטקסט שלהם עדיין במאגר)');
+  const sayBad = hebrewLitLetterSayGap();
+  if (sayBad.length) {
+    console.log('✗ hebrew-lit האות אינה נאמרת בשם המנוקד — ' + sayBad.slice(0, 8).join(', '));
+    return 1;
+  }
+  console.log('✓ hebrew-lit אות נאמרת בשמה המנוקד, ו-RECORDED.play מקבל את הטקסט שהמאגר מקליט');
+  return 0;
 }
 
 /* civics-elem/js/data.js: RAW הוא טקסט שורות. מוקלט כל הטקסט העברי שהאפליקציה מקריאה:
@@ -724,10 +819,19 @@ function corpusOf(app) {
   if (app === 'hebrew-lit') {
     const [df, tf] = files.map(f => path.join(ROOT, f));
     if (!fs.existsSync(df) || !fs.existsSync(tf)) return seen;
-    for (const raw of hebrewLit(fs.readFileSync(df, 'utf8'), fs.readFileSync(tf, 'utf8'))) {
+    const dataText = fs.readFileSync(df, 'utf8');
+    for (const raw of hebrewLit(dataText, fs.readFileSync(tf, 'utf8'))) {
       const text = plainOf(String(raw));
       if (!/[א-ת]/.test(text)) continue;
       if (text.split(' ').length < 2) continue;
+      const id = R.id(text);
+      if (!seen.has(id)) seen.set(id, text);
+    }
+    /* מילה, הברה ושם אות — גם כשהן אסימון אחד. הקליפ הקיים לא נמחק:
+       מזהה שכבר על הדיסק פשוט לא נכנס לתור ההקלטה. */
+    for (const item of hebrewLitCore(dataText)) {
+      const text = plainOf(item.text);
+      if (!text || !/[א-ת]/.test(text)) continue;
       const id = R.id(text);
       if (!seen.has(id)) seen.set(id, text);
     }
@@ -988,6 +1092,7 @@ function check() {
                   (dead ? ' · ' + dead + ' קליפים שאינם נאמרים' : ''));
       deadTotal += dead;
     }
+    if (app === 'hebrew-lit') bad += hebrewLitCoreReport(c);
   }
   /* ‏O-241: אפליקציה שיש בה חתימת ה-Q המשותפת חייבת להיקרא ב-qBank ולא בקורא
      הכללי. שש אפליקציות נפלו לכללי בשקט עד 26.10.2026, והוא הקליט את הדבר

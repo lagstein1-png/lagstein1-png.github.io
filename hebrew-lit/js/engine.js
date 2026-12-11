@@ -5,6 +5,8 @@ function sample(a,n){return shuffle(a).slice(0,n)}
 function picWords(){return WORDS.filter(function(w){return w.e&&w.pic!==0})}
 function sylWords(){return WORDS.filter(function(w){return w.s})}
 function groupOf(letter){for(var i=0;i<SOUND_GROUPS.length;i++)if(SOUND_GROUPS[i].indexOf(letter)>-1)return SOUND_GROUPS[i];return [letter]}
+/* מה שנשלח להקראה ולקליפ. האות על המסך נשארת התו עצמו. */
+function letterSay(l){return LETTER_NAME[l]||l}
 function finish(q,correctText,opts){
   /* opts: array of option objects, first is the correct one; shuffle and set ans */
   var sh=shuffle(opts), ai=0;
@@ -16,7 +18,7 @@ var GEN={
   var w=pick1(picWords()), L=w.p[0], bad=LETTERS.filter(function(l){return groupOf(L).indexOf(l)<0});
   var d=sample(bad,3);
   return finish({type:"first",ins:"i_first",item:{emoji:w.e},say:[{t:w.w,lang:"he"}],speakers:true,h:"h_first",help:"l_first",hideWordSpeak:false},
-    L,[{t:L,say:L,big:1}].concat(d.map(function(l){return{t:l,say:l,big:1}})));
+    L,[{t:L,say:letterSay(L),big:1}].concat(d.map(function(l){return{t:l,say:letterSay(l),big:1}})));
  },
  pic:function(){
   var w=pick1(picWords()), ws=picWords().filter(function(x){return x.p[0]!==w.p[0]&&x!==w});

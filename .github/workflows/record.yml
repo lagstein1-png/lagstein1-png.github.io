@@ -13,9 +13,10 @@
 # ולכן מריצים שוב ושוב עד שהכיסוי מלא. הקלטה חלקית ב-main תקינה:
 # משפט בלי קובץ נופל לקול המכשיר, בדיוק כמו היום.
 #
-# **התוצר נדחף ל-main ישירות**, אחרי `record.js --check`. הקבצים
-# הם תוכן, לא קוד: `qa.yml` ירוץ עליהם ויעבור כל עוד המניפסט
-# תואם לדיסק.
+# **התוצר נדחף ל-ref של הריצה**, אחרי `record.js --check`. ברירת
+# המחדל היא main, כמו עד 11.12.2026. קלט `ref` מאפשר ריצה על ענף
+# בלי לדחוף ל-main. הקבצים הם תוכן, לא קוד: `qa.yml` ירוץ עליהם
+# ויעבור כל עוד המניפסט תואם לדיסק.
 
 name: record
 
@@ -57,6 +58,10 @@ on:
         description: 'NO — הקלטה מחרוזת־מחרוזת (הישן). ריק/YES — אצווה של ~40 מחרוזות לבקשה (ברירת מחדל)'
         required: false
         default: ''
+      ref:
+        description: 'ענף שממנו קוראים ואליו דוחפים. ריק — main'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -73,12 +78,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
-      # ref: main ולא הקומיט שבו הריצה נכנסה לתור: ריצה שחיכתה מאחורי
-      # אחרת (concurrency) חייבת לראות את מה שהקודמת הקליטה והוציאה
-      # (record-spend.json), אחרת היא מקליטה שוב ומשלמת שוב.
+      # ref של הריצה (ברירת מחדל main) ולא הקומיט שבו הריצה נכנסה
+      # לתור: ריצה שחיכתה מאחורי אחרת (concurrency) חייבת לראות את מה
+      # שהקודמת הקליטה והוציאה (record-spend.json), אחרת היא מקליטה
+      # שוב ומשלמת שוב. ריק נשאר main — ריצה בלי הקלט החדש אינה משתנה.
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.inputs.ref || 'main' }}
           fetch-depth: 0
 
       - uses: actions/setup-node@v4
@@ -224,11 +230,17 @@ jobs:
           # (checkout של שני הריפואים והדחיפה אליהם) ממלא את שניהם.
           AUDIO_ROOT_1: ''
           AUDIO_ROOT_2: ''
+          RECORD_REF: ${{ github.event.inputs.ref || 'main' }}
         run: |
           # Actions מריץ bash -e: יציאה 1 של record.js (מכסה בלי אף קובץ)
           # הפילה את הצעד לפני הבדיקה והדחיפה (ריצה 52). השגיאות כאן נבדקות ביד.
           set +e
           set -uo pipefail
+          REF="${RECORD_REF:-main}"
+          if ! printf '%s' "$REF" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+            echo "::error::ref לא חוקי: $REF"
+            exit 1
+          fi
           EXTRA=""
           if [ "${{ github.event.inputs.batch }}" != "NO" ]; then EXTRA="--batch"; fi
           APPS="${{ steps.pick.outputs.app }}"
@@ -273,7 +285,7 @@ jobs:
                 # ולכן ה-rebase נקי; כישלון אחרי שישה ניסיונות הוא אמיתי.
                 OK=""
                 for TRY in 1 2 3 4 5 6; do
-                  if git pull --rebase -q origin main && git push -q origin HEAD:main; then OK=1; break; fi
+                  if git pull --rebase -q origin "$REF" && git push -q origin "HEAD:$REF"; then OK=1; break; fi
                   git rebase --abort 2>/dev/null || true
                   sleep $(( TRY * 7 + RANDOM % 10 ))
                 done
@@ -297,8 +309,15 @@ jobs:
       # יהיה לראות למה - בלי גישה ללוגים של Actions.
       - name: שומר יומן ריצה ריקה
         if: steps.pick.outputs.app != '' && steps.push.outputs.pushed != '1'
+        env:
+          RECORD_REF: ${{ github.event.inputs.ref || 'main' }}
         run: |
           set -euo pipefail
+          REF="${RECORD_REF:-main}"
+          if ! printf '%s' "$REF" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+            echo "::error::ref לא חוקי: $REF"
+            exit 1
+          fi
           # יומן לכל אפליקציה: ריצות במקביל לא כותבות לאותו קובץ
           APP="${{ steps.pick.outputs.app }}"
           LOG=".claude/qa/last-record-$(echo "$APP" | tr ',' '-').log"
@@ -312,7 +331,7 @@ jobs:
           if git diff --cached --quiet; then echo "היומן לא השתנה."; exit 0; fi
           git commit -q -m "יומן הקלטה: ריצה בלי קבצים חדשים (record.yml)"
           for TRY in 1 2 3 4 5 6; do
-            if git pull --rebase -q origin main && git push -q origin HEAD:main; then exit 0; fi
+            if git pull --rebase -q origin "$REF" && git push -q origin "HEAD:$REF"; then exit 0; fi
             git rebase --abort 2>/dev/null || true
             sleep $(( TRY * 7 + RANDOM % 10 ))
           done
