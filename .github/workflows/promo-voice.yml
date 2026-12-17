@@ -19,6 +19,14 @@ on:
         description: 'נתיב ה-WAV בריפו'
         required: true
         default: 'promo/bekol-promo-he.wav'
+      lang:
+        description: 'en או he — שפת ההנחיה לקריינית. ברירת המחדל en, כמו עד 17.12.2026'
+        required: false
+        default: 'en'
+      split:
+        description: 'YES — כל פסקה לקובץ נפרד (outfile הוא תיקייה: 01.wav, 02.wav…), כדי לתזמן קריינות מול סרטון'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -38,6 +46,8 @@ jobs:
           TEXT: ${{ github.event.inputs.text }}
           VOICE: ${{ github.event.inputs.voice }}
           OUTFILE: ${{ github.event.inputs.outfile }}
+          LANG_IN: ${{ github.event.inputs.lang }}
+          SPLIT: ${{ github.event.inputs.split }}
         run: |
           set -euo pipefail
           node <<'NODE'
@@ -49,8 +59,14 @@ jobs:
           const MODEL = 'gemini-2.5-flash-preview-tts';
           if (!KEY) { console.error('חסר GEMINI_API_KEY'); process.exit(1); }
           if (!TEXT.trim()) { console.error('תמליל ריק'); process.exit(1); }
-          (async () => {
-            const prompt = 'Warm mature female narrator. Natural conversational English, clear articulation, moderate pace, short pauses between paragraphs. No Hebrew accent direction. No music. Read the following text exactly as written, word for word:\n\n' + TEXT;
+          const HE = (process.env.LANG_IN || 'en') === 'he';
+          const SPLIT = (process.env.SPLIT || '').toUpperCase() === 'YES';
+          const DIRECTION = HE
+            ? 'Warm mature female narrator. Natural conversational Israeli Hebrew, clear articulation, lively pace for a short social video. No music. Read the following text exactly as written, word for word:\n\n'
+            : 'Warm mature female narrator. Natural conversational English, clear articulation, moderate pace, short pauses between paragraphs. No Hebrew accent direction. No music. Read the following text exactly as written, word for word:\n\n';
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          async function record(text, out) {
+            const prompt = DIRECTION + text;
             let pcm = null, rate = 24000;
             for (let attempt = 0; attempt < 2 && !pcm; attempt++) {
               const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent?key=' + encodeURIComponent(KEY), {
@@ -73,9 +89,19 @@ jobs:
             hdr.writeUInt32LE(16, 16); hdr.writeUInt16LE(1, 20); hdr.writeUInt16LE(1, 22);
             hdr.writeUInt32LE(rate, 24); hdr.writeUInt32LE(rate * 2, 28); hdr.writeUInt16LE(2, 32);
             hdr.writeUInt16LE(16, 34); hdr.write('data', 36); hdr.writeUInt32LE(pcm.length, 40);
-            fs.mkdirSync(require('path').dirname(OUT), { recursive: true });
-            fs.writeFileSync(OUT, Buffer.concat([hdr, pcm]));
-            console.log('OK ' + OUT + ' · ' + pcm.length + ' bytes PCM · ' + rate + 'Hz · ~' + Math.round(pcm.length / rate / 2) + 's');
+            fs.mkdirSync(require('path').dirname(out), { recursive: true });
+            fs.writeFileSync(out, Buffer.concat([hdr, pcm]));
+            console.log('OK ' + out + ' · ' + pcm.length + ' bytes PCM · ' + rate + 'Hz · ~' + Math.round(pcm.length / rate / 2) + 's');
+          }
+          (async () => {
+            if (!SPLIT) { await record(TEXT, OUT); return; }
+            /* פסקה לקובץ. כ-5 בקשות לדקה (נמדד ב-record.yml), ולכן 13 שניות בין בקשה לבקשה. */
+            const paras = TEXT.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+            if (paras.length > 20) { console.error('יותר מ-20 פסקות: ' + paras.length); process.exit(1); }
+            for (let i = 0; i < paras.length; i++) {
+              if (i) await sleep(13000);
+              await record(paras[i], OUT.replace(/\/+$/, '') + '/' + String(i + 1).padStart(2, '0') + '.wav');
+            }
           })().catch(e => { console.error(e.message); process.exit(1); });
           NODE
       - name: דוחף את ה-WAV
@@ -89,8 +115,9 @@ jobs:
           git add -f "$OUT"
           if git diff --cached --quiet; then echo "אין שינוי."; exit 0; fi
           git commit -q -m "קריינות פרסומית: $OUT בקול ${{ github.event.inputs.voice }} (promo-voice.yml)"
-          git pull --rebase -q origin main || true
-          git push origin HEAD:main
+          # נדחף לענף שממנו הריצה הופעלה (main כברירת מחדל, כמו תמיד)
+          git pull --rebase -q origin "${{ github.ref_name }}" || true
+          git push origin "HEAD:${{ github.ref_name }}"
           echo "pushed=1" >> "$GITHUB_OUTPUT"
       - name: שומר יומן כישלון
         if: failure()
@@ -102,5 +129,5 @@ jobs:
           git add -f .claude/qa/last-promo.log
           if git diff --cached --quiet; then exit 0; fi
           git commit -q -m "יומן קריינות פרסומית: כישלון (promo-voice.yml)"
-          git pull --rebase -q origin main || true
-          git push origin HEAD:main
+          git pull --rebase -q origin "${{ github.ref_name }}" || true
+          git push origin "HEAD:${{ github.ref_name }}"
