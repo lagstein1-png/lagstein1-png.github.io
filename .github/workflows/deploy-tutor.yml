@@ -142,6 +142,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY || secrets.GOOGLE_API_KEY || secrets.GOOGLE_AI_KEY || vars.GEMINI_API_KEY || vars.GEMINI_KEY }}
+          GEMINI_FROM_VAR: ${{ (secrets.GEMINI_API_KEY == '' && secrets.GEMINI_KEY == '' && secrets.GOOGLE_API_KEY == '' && secrets.GOOGLE_AI_KEY == '' && (vars.GEMINI_API_KEY != '' || vars.GEMINI_KEY != '')) && 'yes' || 'no' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           set -euo pipefail
@@ -152,6 +153,9 @@ jobs:
           # עם התו העודף, וכל פנייה הייתה חוזרת 401 — בלי שום רמז
           # שזו הסיבה. זה התרחיש הראשון בסבירותו אחרי פריסה שנראית
           # מוצלחת ואינה עונה.
+          if [ "${GEMINI_FROM_VAR:-no}" = "yes" ]; then
+            echo "::warning::המפתח נקרא מ-Variable ולא מ-Secret. Variable נראה בממשק לכל מי שיש לו גישת כתיבה לריפו — להעביר ל-Secrets בשם GEMINI_API_KEY ולמחוק את ה-Variable."
+          fi
           umask 077
           : > /tmp/.secrets.env
           trap 'shred -u /tmp/.secrets.env 2>/dev/null || rm -f /tmp/.secrets.env' EXIT
@@ -191,11 +195,13 @@ jobs:
           set -euo pipefail
           BODY='{"app":"math-app","lang":"he","q":{"expr":"8 + 7 =","ans":"15"},
                  "messages":[{"role":"user","text":"לא הבנתי, אפשר רמז?"}]}'
+          # מ-28.12.2026 ה-Worker דוחה POST בלי כותרת Origin מהרשימה (403), ולכן
+          # הבדיקה שולחת את המקור של האתר — כמו שדפדפן של לומד שולח.
           # התפשטות הגרסה אינה מיידית. ניסיון חוזר במקום sleep שרירותי.
           CODE=000
           for i in 1 2 3 4 5 6; do
             CODE=$(curl -s -o /tmp/r.json -w '%{http_code}' --max-time 45 \
-                   -X POST "$URL" -H 'Content-Type: application/json' -d "$BODY" || echo 000)
+                   -X POST "$URL" -H 'Content-Type: application/json' -H 'Origin: https://bekol.co.il' -d "$BODY" || echo 000)
             echo "ניסיון $i — HTTP $CODE"
             [ "$CODE" = "200" ] && break
             sleep 5
