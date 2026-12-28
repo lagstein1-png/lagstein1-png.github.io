@@ -808,6 +808,17 @@ function pickOrigin(env, reqOrigin) {
   const list = String(env.ALLOW_ORIGIN || ORIGINS).split(",").map(function (s) { return s.trim() }).filter(Boolean);
   return list.indexOf(reqOrigin) >= 0 ? reqOrigin : list[0];
 }
+/* **בקשת POST חייבת לשאת Origin מהרשימה — 28.12.2026.** עד כאן רק מקור
+   זר *מפורש* נדחה, ובקשה בלי כותרת Origin כלל (curl, סקריפט, סורק)
+   עברה עד המונה. עכשיו גם היא נדחית ב-403, לפני מפתח, מונה ומודל.
+   **זו עדיין לא אימות:** מי שמוסיף `Origin: https://bekol.co.il` ביד
+   עובר, כי את הכותרת קובע השולח. חסם העלות נשאר המונה היומי.
+   החריג היחיד: `ALLOW_ORIGIN="*"`, שרק `local/server.js` מצהיר —
+   הוא רץ על המחשב של המפתח ואינו נגיש מהאינטרנט. */
+function originOk(env, reqOrigin) {
+  if (!reqOrigin) return String(env.ALLOW_ORIGIN || "").trim() === "*";
+  return pickOrigin(env, reqOrigin) === reqOrigin;
+}
 function cors(env, origin) {
   return {
     "Access-Control-Allow-Origin": origin || pickOrigin(env, null),
@@ -1621,12 +1632,12 @@ export default {
     if (request.method !== "POST") return json({ error: "method" }, 405, env, org);
     /* `cors()` מהדהד מקור מותר ומחליף מקור זר במקור ברירת המחדל
        בכותרת התשובה — וזו אינה חסימה: curl וסקריפטים אינם קוראים
-       כותרות CORS, רק דפדפן אוכף אותן. בקשת POST עם כותרת Origin
-       **מפורשת** שאינה ברשימה נדחית כאן ב-403, לפני שהיא נוגעת
-       במונה או במודל. זו עדיין לא אימות — בקשה בלי כותרת Origin
-       כלל (רוב קריאות curl) אינה נחסמת בדרך הזאת, ואין לזה תיקון
-       בצד השרת בלי אימות אמיתי; המונה ליום הוא חסם העלות בפועל. */
-    if (reqOrigin && org !== reqOrigin) return json({ error: "origin" }, 403, env, org);
+       כותרות CORS, רק דפדפן אוכף אותן. לכן בקשת POST שהמקור שלה
+       אינו ברשימה — **או שאין לה כותרת Origin כלל** — נדחית כאן
+       ב-403, לפני שהיא נוגעת במונה או במודל (`originOk`). זו עדיין
+       לא אימות: כותרת Origin שנכתבה ביד עוברת, ואין לזה תיקון בצד
+       השרת בלי אימות אמיתי; המונה ליום הוא חסם העלות בפועל. */
+    if (!originOk(env, reqOrigin)) return json({ error: "origin" }, 403, env, org);
     if (url.pathname !== "/" && url.pathname !== "/ask" && !/\/(?:ask|api\/josh\/chat)\/?$/.test(url.pathname))
       return json({ error: "path" }, 404, env, org);
     if (!SERVING(env)) return json({ error: "off", fallback: "local" }, 503, env, org);
@@ -1646,7 +1657,7 @@ export default {
 export { revealsAnswer, badEquation, badLang, HE_CALQUE, readBody, contextBlock, cleanDoc, LIM, CORE, ROLE, LANGS,
          DEVICE_RULE,
          LANGRULE,
-         overLimit, currentUsage, _rate, _models,
+         overLimit, currentUsage, _rate, _models, originOk,
          SIGNS, ADAPT, PROVIDER, SERVING,
          buildBody, buildHeaders, capOf, noCounter, MODEL, MAX_TOKENS,
          CLAUDE_MODEL, ENGINES, engineOf, geminiBody, parseReply,
