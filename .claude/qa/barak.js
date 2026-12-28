@@ -61,7 +61,7 @@ const KV = () => { const m = {}; return { RATE: { get: async k => (k in m ? m[k]
    בודקות את מה שקורה כשהוא דולק. הכבוי עצמו נבדק בסעיף 10. */
 const ENV = extra => Object.assign({ GEMINI_API_KEY: 'test-key', SERVING: 'on' }, KV(), extra || {});
 const req = (body, p) => new Request('https://tutor.example' + (p || '/ask'), {
-  method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '9.9.9.' + Math.floor(Math.random() * 250) },
+  method: 'POST', headers: { 'Content-Type': 'application/json', 'Origin': 'https://bekol.co.il', 'CF-Connecting-IP': '9.9.9.' + Math.floor(Math.random() * 250) },
   body: JSON.stringify(body) });
 const SCREEN = { id: 'q3', type: 'mcq', q: '8 + 7 =', options: ['14', '15', '16', '17'], correct: '15',
                  student: '16', topic: 'חיבור', curriculum: 'כיתה ב — חיבור עד 20', level: 'רמה 2 מתוך 6' };
@@ -206,13 +206,13 @@ const BODY = extra => Object.assign({ app: 'math-app', lang: 'he', screen: SCREE
     const h = await W.default.fetch(new Request('https://x/health'), env, ctx);
     const hd = await h.json();
     t('GET /health עונה בלי לפנות לספק', [h.status, hd.ok, hd.key, hd.counter], [200, true, 'present', 'kv']);
-    t('POST לנתיב לא מוכר — 404', (await W.default.fetch(new Request('https://x/admin', { method: 'POST' }), env, ctx)).status, 404);
+    t('POST לנתיב לא מוכר — 404', (await W.default.fetch(new Request('https://x/admin', { method: 'POST', headers: { 'Origin': 'https://bekol.co.il' } }), env, ctx)).status, 404);
     t('GET לשורש — 405', (await W.default.fetch(new Request('https://x/'), env, ctx)).status, 405);
-    t('בלי מפתח — 500', (await W.default.fetch(new Request('https://x/ask', { method: 'POST' }), { RATE: {}, SERVING: 'on' }, ctx)).status, 500);
+    t('בלי מפתח — 500', (await W.default.fetch(new Request('https://x/ask', { method: 'POST', headers: { 'Origin': 'https://bekol.co.il' } }), { RATE: {}, SERVING: 'on' }, ctx)).status, 500);
     /* O-123: בלי SERVING השרת כבוי — 503 עם fallback:local, לפני מפתח, מונה ומודל. */
     {
       const off = Object.assign({}, env); delete off.SERVING;
-      const r = await W.default.fetch(new Request('https://x/ask', { method: 'POST', body: '{}' }), off, ctx);
+      const r = await W.default.fetch(new Request('https://x/ask', { method: 'POST', headers: { 'Origin': 'https://bekol.co.il' }, body: '{}' }), off, ctx);
       const d = await r.json();
       t('O-123: בלי SERVING — 503 ו-fallback:local', [r.status, d.error, d.fallback], [503, 'off', 'local']);
       const hh = await (await W.default.fetch(new Request('https://x/health'), off, ctx)).json();
@@ -357,7 +357,7 @@ const BODY = extra => Object.assign({ app: 'math-app', lang: 'he', screen: SCREE
   /* בקשה עם IP קבוע, לא אקראי — כדי ששני `overLimit` באותו
      `handleAsk` (הראשון והחוזר) יספרו על אותה כתובת. */
   const reqIP = (body, ip, p) => new Request('https://tutor.example' + (p || '/ask'), {
-    method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', 'CF-Connecting-IP': ip }),
+    method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', 'Origin': 'https://bekol.co.il', 'CF-Connecting-IP': ip }),
     body: JSON.stringify(body) });
 
   /* 1. הניסיון השני (nudge) נספר. נגמרה המכסה אחרי הניסיון
@@ -422,8 +422,10 @@ const BODY = extra => Object.assign({ app: 'math-app', lang: 'he', screen: SCREE
   }
 
   /* 5. מקור (Origin) זר מפורש נדחה ב-403 לפני שהוא נוגע במונה
-     או במודל. עדיין לא אימות: בלי כותרת Origin כלל (curl רגיל)
-     אינו נחסם בדרך הזאת, ומקור מהרשימה ממשיך כרגיל. */
+     או במודל, ומקור מהרשימה ממשיך כרגיל. מ-28.12.2026 גם בקשה
+     **בלי כותרת Origin כלל** (curl רגיל) נדחית ב-403. זו עדיין לא
+     אימות — מי שמוסיף את הכותרת ביד עובר — אבל סורק או סקריפט
+     שאינו יודע את הרשימה נעצר לפני המונה. */
   {
     W._rate.reset(); W._models.reset();
     let netCalls = 0;
@@ -465,7 +467,18 @@ const BODY = extra => Object.assign({ app: 'math-app', lang: 'he', screen: SCREE
         headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '7.7.7.7' },
         body: JSON.stringify(BODY()) });
       const r = await W.default.fetch(noOrigin, ENV(), ctx);
-      t('בלי כותרת Origin כלל — אינו נחסם (curl רגיל; זו לא בדיקת אימות)', r.status, 200);
+      const d = await r.json();
+      t('בלי כותרת Origin כלל — 403 לפני מונה ולפני קריאת רשת',
+        [r.status, d.error, F.calls ? F.calls.length : 0], [403, 'origin', 0]);
+      /* השרת המקומי (tutor-api/local/server.js) מצהיר ALLOW_ORIGIN="*",
+         ורק שם בקשה בלי Origin ממשיכה — הוא אינו נגיש מהאינטרנט. */
+      W._rate.reset(); W._models.reset();
+      const local = new Request('https://tutor.example/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '7.7.7.8' },
+        body: JSON.stringify(BODY()) });
+      t('בלי Origin מול ALLOW_ORIGIN="*" (השרת המקומי) — לא נחסם',
+        (await W.default.fetch(local, ENV({ ALLOW_ORIGIN: '*' }), ctx)).status, 200);
     } finally { global.fetch = origFetch }
   }
 
